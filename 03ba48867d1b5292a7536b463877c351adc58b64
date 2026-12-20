@@ -1,0 +1,33 @@
+Manual testing
+
+- A local server that answers "HTTP/1.1 200 OK", Content-Length 1000
+  and one byte, then sends nothing: curl with the builder's flags
+  (--location --max-redirs 20 --retry 3 --retry-all-errors
+  --continue-at - --disable-epsv --fail) was still waiting when
+  timeout(1) killed it after 40 s. With --speed-limit 1 --speed-time 5
+  it exited 28 after 5 s.
+- tests.fetchurl.stall-limit (new) fails before this change ("curl-mock:
+  no stall limit") and passes after it. nix-build -A tests.fetchurl:
+  all 15 outputs build.
+- nixfmt --check, bash -n.
+
+Decisions
+
+- --speed-limit 1 --speed-time, not --max-time: a large download over
+  a slow link is fine as long as data moves.
+- 300 s matches Nix's stalled-download-timeout default, so a fetchurl
+  fixed-output build gives up after the same time as Nix's own
+  downloads. An impure variable like NIX_CONNECT_TIMEOUT lets a daemon
+  environment change it without touching derivations.
+- fetchurlWithMockCurl, a mock curl for the new tests only: the
+  existing flag-appending mock is kept unchanged to keep the diff small
+  (asked in review). The new mock answers the hashed-mirror probe
+  (--head) with a 404, so only the download is exercised.
+
+Known limits
+
+- The stall behaviour itself is curl's; the test checks only that the
+  flags reach curl.
+- Not run on Darwin.
+- Changes every fetchurl .drv but no output path, so nothing
+  downstream rebuilds.
