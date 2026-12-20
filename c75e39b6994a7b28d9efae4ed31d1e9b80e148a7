@@ -1,0 +1,34 @@
+Manual testing
+
+- tests.fetchipfs.daemon-falls-back-to-url (new): the mock daemon sends
+  the first 100 bytes of a tar and exits 18, then sends nothing (exit
+  18), so download() gives up; the url then sends the whole tar. Before
+  this change the build fails in the url path with "mv: target
+  '/nix/store/...-QmTestFetchipfsFallsBack': No such file or
+  directory", because `mv $(echo *) "$out"` gets both the partial
+  QmTestFetchipfsFallsBack.tar and the unpacked file. After it the
+  output reads "hello".
+- nix-build -A tests.fetchipfs: all 5 outputs build. nixfmt --check,
+  bash -n.
+
+Decisions
+
+- rm -f after the daemon branch, not in download(): the url path
+  keeps its partial file on failure too, but it is the last source, so
+  nothing reads it afterwards.
+- The mock daemon stops answering its probe (curl --head
+  localhost:5001) once a download has been made (daemonStops in
+  fetchipfsWithMockCurl). With the daemon still up, ipfs_add runs after
+  the url download, and it fails on its own (see Known limits), which
+  would hide what this test checks.
+
+Known limits
+
+- ipfs_add is broken for any builder that does not run as root, which
+  includes the nixbld users of the Nix daemon: tar --owner=root
+  --group=root -cWf verifies the archive against the files on disk and
+  exits 1 on "Uid differs" / "Gid differs". Reproduced with GNU tar as
+  uid 1000 outside Nix, and inside the build when the mock daemon stays
+  up. Present since fetchipfs was added (d71833ee36c7, 2017). Not fixed
+  here.
+- Not run on Darwin.
