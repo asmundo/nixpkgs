@@ -1,0 +1,67 @@
+Manual testing
+
+- Mock curl that always exits 18 (tests.fetchurl.partial-download-
+  gives-up without its call limit): before this change the builder
+  made 28588 curl calls in 90 s until nix-build --timeout 90 stopped
+  it. After it: 1 call, then "error: cannot download ... from any
+  mirror".
+- tests.fetchurl.partial-download-resumes (new): three parts, the
+  first cut off (exit 18), the second stalled (exit 28), the third
+  completing, give the expected hash. Fails on a builder that resumes
+  only after exit 18, passes with this change.
+- tests.fetchurl.partial-download-gives-up (new): fails before this
+  change (call 11 reached; the mock stops at 10 so the test fails fast
+  instead of hanging) and passes after it.
+- tests.fetchurl.http-error-gives-up (new): data written, then exit 22;
+  exactly one call. Guards the HTTP-error exception.
+- tests.fetchurl.partial-download-stops-growing (new): the first call
+  writes 4 bytes and exits 18, the second writes nothing and exits 18;
+  exactly two calls and "stopped at 4 bytes". With the line
+  size=$newSize removed from tryDownload, the other new tests still
+  pass while this one fails after 11 calls. That removal makes the
+  loop endless again for a server that keeps cutting the transfer
+  off.
+- nix-build -A tests.fetchurl: all 19 outputs build. nixfmt --check,
+  bash -n.
+
+Decisions
+
+- Growth, not the exit code, decides whether to resume: a stall
+  (exit 28, from the parent commit's limit), a connection reset (56)
+  or a cut-off transfer (18) that delivered bytes all resume, and a
+  slow server that sends a little more each time still finishes.
+- Exit 22 is excluded: with --fail it is an HTTP error such as a 404
+  on a mirror, which resuming cannot fix.
+- The size starts at 0, so a failure that wrote nothing (DNS, refused
+  connection, range not supported) is not resumed; such a URL costs
+  one curl invocation, with curl's own --retry 3, as before.
+- curl's --retry does not keep progress: with --retry 3
+  --retry-all-errors -C -, each retry asks again from the offset the
+  invocation started at, so this shell loop is what resumes.
+- "stopped at N bytes" is printed only when bytes arrived; for an
+  empty failure curl has already printed its error.
+- wc -c < file rather than stat, which takes different flags on
+  Darwin; an explicit -e check rather than 2>/dev/null, since bash
+  reports a failed < redirect before a later 2> applies.
+- The mock's call limit answers call 11 with exit 22, not exit 1.
+  tryDownload stops on 22 whatever the file size, so the limit also
+  ends a builder whose growth check is broken. With exit 1 such a
+  builder kept going, because the file it measures does not shrink,
+  and the test hung instead of failing.
+- testGivesUp takes the expected number of calls (default 1) and extra
+  log lines, so one helper covers giving up at once and giving up
+  after the file stops growing.
+- The gives-up tests build the fetch as an input-addressed derivation
+  (outputHash* set to null; mkDerivation ignores nulls):
+  testBuildFailure stores the failure log as the output, which a
+  fixed-output derivation cannot have.
+
+Known limits
+
+- The size starts at 0 for every URL, but the target keeps what an
+  earlier URL wrote, so after a mirror that left a partial file the
+  next URL counts that file as progress and is tried twice. Fixed by
+  "fetchurl: do not count an earlier URL's data as progress".
+- curl's own --retry 3 still runs inside each attempt, so a stalled
+  URL can take up to 4 x NIX_STALLED_DOWNLOAD_TIMEOUT per resume.
+- Not run on Darwin.
