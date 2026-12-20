@@ -1,0 +1,47 @@
+Manual testing
+
+- New tests.fetchipfs, with a mock curl injected through
+  fetchipfs.override:
+  - url-gives-up and daemon-gives-up: the mock always exits 18 without
+    writing. Before this change both reach call 11 (the mock stops
+    there so the test fails fast instead of hanging); after it, one
+    call, then "cannot download".
+  - url-stops-growing: the first call writes 4 bytes and exits 18,
+    the second writes nothing and exits 18; exactly two calls, then
+    "cannot download". With size=$newSize removed from download(),
+    url-gives-up and url-resumes still pass while this one fails
+    after 11 calls.
+  - url-resumes: the url path gets the first 100 bytes of a tar and
+    exit 18, then the rest. After this change it resumes (-C - on both
+    calls), unpacks hello.tar and the output reads "hello". Before it,
+    the url path used -O and passed no --output, so the download
+    restarted from scratch.
+- shellcheck on builder.sh: 12 findings before, 9 after, none new.
+- nixfmt --check on the new tests and pkgs/test/default.nix.
+
+Decisions
+
+- One download helper for the daemon and the url path, with the same
+  rule as fetchurl's tryDownload: resume while the file grows, never
+  after exit 22 (--fail's HTTP error), and not after a failure that
+  wrote nothing.
+- The url path writes to the name curl -O would pick (the last path
+  segment, without query or fragment) instead of using -O: the file
+  must have a known name to resume and measure, and unpackFile goes by
+  that name.
+- tmpfile is that name, not $(echo *): the cookie jar curl may write
+  into the same directory can no longer be mistaken for the download.
+- The mock's call limit answers call 11 with exit 22, which
+  download() never resumes after, so the limit also stops a builder
+  whose growth check is broken. Exit 1 would not stop it.
+- The tests build the fetch as an input-addressed derivation
+  (outputHash* set to null): testBuildFailure stores the failure as
+  the output, and the resume test checks the unpacked content instead
+  of a hash.
+
+Known limits
+
+- No test for the ipfs_add upload path after a url download.
+- The real IPFS daemon and gateway are not exercised; only curl is
+  mocked.
+- Not run on Darwin.
