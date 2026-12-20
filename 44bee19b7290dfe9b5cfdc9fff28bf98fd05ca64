@@ -1,0 +1,27 @@
+Manual testing
+
+- tests.fetchurl.next-url-gives-up (new): two urls. The first sends 4
+  bytes and exits 18, then exits 18 with nothing; the second exits 7
+  (connection refused) every time. Before this change the second url
+  gets two calls (call 4 reached) and the log has "error: download of
+  https://www.example.org/source stopped at 4 bytes". After it, three
+  calls in total and only the first url's "stopped at" line.
+- nix-build -A tests.fetchurl: all 20 outputs build. nixfmt --check,
+  bash -n.
+
+Decisions
+
+- The target is not emptied between URLs: --continue-at - then lets
+  the next mirror resume from what the previous one sent, which is
+  worth keeping when the mirrors serve the same file. Only the
+  baseline of the growth check moves.
+- testGivesUp takes `urls` (default the one url the other tests use),
+  so a test can give a list of mirrors.
+
+Known limits
+
+- A partial file from one mirror is still resumed from the next. If
+  the mirrors serve different bytes, the result fails the hash check
+  instead of the next mirror being tried from scratch. That predates
+  this chain.
+- Not run on Darwin.
